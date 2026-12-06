@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+
+# Local configuration / secrets — copy the matching .example file instead
+.env
+shows.json
+users.json
+likes.json
+
+# Generated data (depends on your own private media)
+index.json
+search.html
+subs/
+cache/
+clips/
+thumbs/

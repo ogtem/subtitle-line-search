@@ -1,0 +1,884 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Replik Arama</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icons/icon.svg">
+<meta name="theme-color" content="#3461ea">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Replik Arama">
+<style>
+  :root {
+    --bg: #f4f5f8;
+    --panel: #ffffff;
+    --panel-2: #eef1f6;
+    --text: #1a1b1e;
+    --muted: #6c6f78;
+    --border: #e4e6eb;
+    --accent: #3461ea;
+    --accent-solid: #3461ea;
+    --accent-weak: #e8edfd;
+    --mark: #ffe17a;
+    --shadow: 0 1px 2px rgba(20,22,30,0.04), 0 1px 10px rgba(20,22,30,0.03);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #121317;
+      --panel: #1c1d22;
+      --panel-2: #24262c;
+      --text: #ededf0;
+      --muted: #9a9ca5;
+      --border: #2d2f36;
+      --accent: #6b8cff;
+      /* --accent-solid BİLEREK sabit kalır: beyaz metinli dolu buton/rozet
+         arka planı için — --accent'in koyu temadaki açık tonu beyaz metinle
+         4.5:1 kontrastı sağlamıyor (impeccable detector ile bulundu). */
+      --accent-weak: #22283f;
+      --mark: #5c4a12;
+      --shadow: 0 1px 2px rgba(0,0,0,0.3), 0 4px 16px rgba(0,0,0,0.25);
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, "Segoe UI", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 820px; margin: 0 auto; padding: 28px 16px 72px; }
+  header { margin-bottom: 18px; }
+  .brand { display: flex; align-items: center; gap: 9px; }
+  .brand-mark {
+    width: 30px; height: 30px; border-radius: 9px;
+    background: linear-gradient(145deg, var(--accent-solid), #5b43d6);
+    display: flex; align-items: center; justify-content: center;
+    color: #fff; font-size: 15px; font-weight: 700; flex-shrink: 0;
+  }
+  h1 { font-size: 1.32rem; margin: 0; letter-spacing: -0.01em; }
+  .sub { color: var(--muted); font-size: 0.88rem; margin: 6px 0 0; line-height: 1.5; }
+
+  .searchbox {
+    position: sticky;
+    top: 0;
+    background: var(--bg);
+    padding: 14px 0 10px;
+    z-index: 5;
+  }
+  .search-field { position: relative; }
+  .search-field svg {
+    position: absolute; left: 14px; top: 50%; transform: translateY(-50%);
+    width: 17px; height: 17px; color: var(--muted); pointer-events: none;
+  }
+  input[type=text]#q {
+    width: 100%;
+    font-size: 1rem;
+    padding: 13px 48px 13px 40px;
+    border-radius: 12px;
+    border: 1.5px solid var(--border);
+    background: var(--panel);
+    color: var(--text);
+    outline: none;
+    box-shadow: var(--shadow);
+    transition: border-color 0.12s ease;
+  }
+  input[type=text]#q:focus { border-color: var(--accent); }
+  .random-btn {
+    position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+    width: 32px; height: 32px; border-radius: 9px;
+    border: none; background: transparent; cursor: pointer; color: var(--muted);
+    line-height: 1; display: flex; align-items: center; justify-content: center;
+  }
+  .random-btn:hover { background: var(--accent-weak); }
+  .meta { color: var(--muted); font-size: 0.82rem; margin: 4px 2px 14px; }
+
+  .result {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 15px 17px;
+    margin-bottom: 10px;
+    box-shadow: var(--shadow);
+  }
+  .result-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 8px;
+  }
+  .result-head .meta-group { display: flex; align-items: center; gap: 10px; }
+  .ep {
+    font-weight: 700;
+    font-size: 0.78rem;
+    letter-spacing: 0.02em;
+    background: var(--accent-weak);
+    color: var(--accent);
+    padding: 3px 9px;
+    border-radius: 100px;
+    font-variant-numeric: tabular-nums;
+  }
+  .time { color: var(--muted); font-weight: 600; font-size: 0.82rem; font-variant-numeric: tabular-nums; }
+  .like-btn {
+    border: none; background: transparent; cursor: pointer;
+    line-height: 1; padding: 2px 4px; flex-shrink: 0; color: var(--muted);
+    display: flex; align-items: center;
+  }
+  .more-ctx-btn {
+    display: block; margin-top: 2px; padding: 3px 0; border: none; background: none;
+    color: var(--accent); font-size: 0.78rem; font-weight: 600; cursor: pointer;
+  }
+  .ctx { color: var(--muted); font-size: 0.84rem; line-height: 1.4; opacity: 0.55; }
+  .text { margin: 2px 0; }
+  .text { font-size: 1rem; line-height: 1.48; }
+  mark { background: var(--mark); color: inherit; padding: 0 2px; border-radius: 3px; }
+  .empty { color: var(--muted); padding: 40px 0; text-align: center; font-size: 0.92rem; }
+
+  .editor {
+    margin-top: 12px;
+    padding: 14px;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    display: none;
+  }
+  .editor.open { display: block; }
+  .editor video { width: 100%; max-height: 300px; border-radius: 9px; background: #000; display: block; }
+  .editor .status { color: var(--muted); font-size: 0.82rem; padding: 10px 0; }
+
+  .trim-row { display: flex; align-items: center; gap: 10px; margin-top: 11px; font-size: 0.82rem; }
+  .trim-row label { width: 60px; color: var(--muted); flex-shrink: 0; }
+  .trim-row input[type=range] {
+    flex: 1;
+    -webkit-appearance: none;
+    appearance: none;
+    height: 5px;
+    border-radius: 100px;
+    background: var(--border);
+    outline: none;
+  }
+  .trim-row input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 16px; height: 16px; border-radius: 50%;
+    background: var(--accent);
+    border: 2px solid var(--panel);
+    box-shadow: 0 0 0 1px var(--accent);
+    cursor: pointer;
+  }
+  .trim-row input[type=range]::-moz-range-thumb {
+    width: 16px; height: 16px; border-radius: 50%;
+    background: var(--accent);
+    border: 2px solid var(--panel);
+    box-shadow: 0 0 0 1px var(--accent);
+    cursor: pointer;
+  }
+  .trim-row input[type=number] {
+    width: 70px;
+    flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
+    padding: 5px 7px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--panel);
+    color: var(--text);
+  }
+  .editor-controls { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 11px; align-items: center; }
+  .editor-controls input[type=text] {
+    flex: 1;
+    min-width: 160px;
+    font-size: 0.85rem;
+    padding: 8px 11px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--panel);
+    color: var(--text);
+  }
+  .btn {
+    font-size: 0.83rem;
+    font-weight: 600;
+    padding: 8px 14px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: var(--panel);
+    color: var(--text);
+    cursor: pointer;
+    text-decoration: none;
+    display: inline-block;
+    transition: border-color 0.12s ease, opacity 0.12s ease;
+  }
+  .btn:hover { border-color: var(--accent); }
+  .btn-primary { background: var(--accent-solid); color: #fff; border-color: var(--accent-solid); }
+  .btn-primary:hover { opacity: 0.88; }
+
+  .load-more-wrap { display: flex; justify-content: center; margin: 18px 0 6px; }
+  .load-more-wrap .btn { padding: 10px 20px; }
+
+  .show-switch { display: flex; gap: 6px; margin-bottom: 10px; }
+  .show-switch[hidden] { display: none; }
+  .show-btn {
+    font-size: 0.82rem; font-weight: 600; padding: 7px 14px; border-radius: 100px;
+    border: 1.5px solid var(--border); background: var(--panel); color: var(--muted);
+    cursor: pointer; transition: border-color 0.12s ease, color 0.12s ease;
+  }
+  .show-btn.active { border-color: var(--accent); color: var(--accent); background: var(--accent-weak); }
+  .mode-switch { display: flex; gap: 6px; margin-bottom: 10px; }
+  .mode-btn {
+    font-size: 0.82rem; font-weight: 600; padding: 7px 14px; border-radius: 100px;
+    border: 1.5px solid var(--border); background: var(--panel); color: var(--muted);
+    cursor: pointer; transition: border-color 0.12s ease, color 0.12s ease;
+  }
+  .mode-btn.active { border-color: var(--accent); color: var(--accent); background: var(--accent-weak); }
+  .script-controls { display: flex; gap: 8px; margin: 2px 0 8px; }
+  .script-controls[hidden] { display: none; }
+  .script-controls select {
+    flex: 1; font-size: 0.9rem; padding: 10px 12px; border-radius: 10px;
+    border: 1.5px solid var(--border); background: var(--panel); color: var(--text);
+  }
+
+  .card-body { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; }
+  .card-content { flex: 1; min-width: 0; }
+  .thumb {
+    width: 120px; aspect-ratio: 16/9; object-fit: cover; border-radius: 8px;
+    background: var(--panel-2); flex-shrink: 0; display: block;
+  }
+  @media (max-width: 420px) {
+    .thumb { width: 84px; }
+  }
+
+  .waveform-wrap {
+    position: relative; height: 40px; margin-top: 8px;
+    background: var(--panel-2); border-radius: 6px; overflow: hidden;
+  }
+  .waveform-canvas { width: 100%; height: 100%; display: block; }
+  .wf-marker { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); pointer-events: none; }
+
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="brand-mark">R</div>
+      <h1>Replik Arama</h1>
+    </div>
+    <div class="sub">Bir replik yaz, hangi bölümde hangi saniyede geçtiğini bul; önizle, ince ayar yap, indir.</div>
+  </header>
+  <div class="searchbox">
+    <div id="show-switch" class="show-switch" hidden></div>
+    <div class="mode-switch">
+      <button class="mode-btn active" data-mode="search" type="button">Ara</button>
+      <button class="mode-btn" data-mode="script" type="button">Bölümden Oku</button>
+    </div>
+    <div class="search-field">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+      <input type="text" id="q" placeholder="örn. aradığınız repliği yazın" autofocus autocomplete="off">
+      <button id="randomLiked" class="random-btn" title="Beğenilen rastgele bir replik göster">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="18" height="18" rx="4"></rect>
+          <circle cx="8" cy="8" r="1.3" fill="currentColor" stroke="none"></circle>
+          <circle cx="16" cy="8" r="1.3" fill="currentColor" stroke="none"></circle>
+          <circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"></circle>
+          <circle cx="8" cy="16" r="1.3" fill="currentColor" stroke="none"></circle>
+          <circle cx="16" cy="16" r="1.3" fill="currentColor" stroke="none"></circle>
+        </svg>
+      </button>
+    </div>
+    <div id="script-controls" class="script-controls" hidden>
+      <select id="season-select"></select>
+      <select id="episode-select"></select>
+    </div>
+    <div class="meta" id="meta"></div>
+  </div>
+  <div id="results"></div>
+</div>
+
+<script type="application/json" id="raw-data">__DATA_JSON__</script>
+<script>
+const episodes = JSON.parse(document.getElementById('raw-data').textContent);
+const PAD = 3; // önizleme penceresi: eşleşmenin ±3 saniye öncesi/sonrası
+const PAGE_SIZE = 200;
+
+function episodeShortCode(ep) {
+  const m = ep.episode.match(/S\d{2}E\d{2}/i);
+  return m ? m[0].toUpperCase() : ep.episode;
+}
+
+// Bir bölümün tüm satırlarını (bağlam için önceki/sonraki satır dahil) düz satır
+// listesine çevirir — hem global arama indeksi hem de Senaryodan Oku modu bunu kullanır.
+function episodeRowsFor(ep) {
+  const epShort = episodeShortCode(ep);
+  const out = [];
+  for (let i = 0; i < ep.lines.length; i++) {
+    const [start, end, text] = ep.lines[i];
+    const prev = i > 0 ? ep.lines[i - 1][2] : null;
+    const next = i < ep.lines.length - 1 ? ep.lines[i + 1][2] : null;
+    out.push({
+      episode: ep.episode, episodeLabel: epShort, show: ep.show, showName: ep.showName,
+      video: ep.video, start, end, text, prev, next, _ep: ep, _idx: i,
+    });
+  }
+  return out;
+}
+
+// Düz, aranabilir satır listesi (tüm bölümler)
+const rows = [];
+for (const ep of episodes) {
+  rows.push(...episodeRowsFor(ep));
+}
+
+// Beğeniler artık sunucuda, kullanıcıya bağlı: cihaz değiştirince de görünür,
+// ama başka bir kullanıcı seninkini göremez.
+let likedIds = new Set();
+async function loadLikedIds() {
+  try {
+    const resp = await fetch('/api/likes');
+    if (!resp.ok) return new Set();
+    const data = await resp.json();
+    return new Set(data.likes || []);
+  } catch {
+    return new Set();
+  }
+}
+function lineId(r) { return (r.episodeLabel || r.episode) + '|' + r.start; }
+
+function trLower(s) {
+  return s.replace(/İ/g, 'i').replace(/I/g, 'ı').toLowerCase();
+}
+
+function fmtTime(sec) {
+  sec = Math.floor(sec);
+  const h = String(Math.floor(sec / 3600)).padStart(2, '0');
+  const m = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
+  const s = String(sec % 60).padStart(2, '0');
+  return `${h}:${m}:${s}`;
+}
+
+function escapeHtml(s) {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function escapeAttr(s) {
+  return escapeHtml(s).replace(/"/g, '&quot;');
+}
+
+const HEART_PATH = 'M12 21s-6.7-4.35-9.3-8.1C.8 9.9 1.6 6.3 4.6 4.9c2.1-1 4.4-.4 5.9 1.3L12 7.8l1.5-1.6c1.5-1.7 3.8-2.3 5.9-1.3 3 1.4 3.8 5 1.9 8-2.6 3.75-9.3 8.1-9.3 8.1z';
+function heartIcon(filled) {
+  return filled
+    ? `<svg viewBox="0 0 24 24" width="18" height="18" fill="#ef4444" stroke="#ef4444" stroke-width="1.5"><path d="${HEART_PATH}"/></svg>`
+    : `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="${HEART_PATH}"/></svg>`;
+}
+
+function highlight(text, query) {
+  if (!query) return escapeHtml(text);
+  const lowerText = trLower(text);
+  const lowerQuery = trLower(query);
+  let out = '';
+  let i = 0;
+  while (i < text.length) {
+    const idx = lowerText.indexOf(lowerQuery, i);
+    if (idx === -1) {
+      out += escapeHtml(text.slice(i));
+      break;
+    }
+    out += escapeHtml(text.slice(i, idx));
+    out += '<mark>' + escapeHtml(text.slice(idx, idx + query.length)) + '</mark>';
+    i = idx + query.length;
+  }
+  return out;
+}
+
+const qInput = document.getElementById('q');
+const resultsEl = document.getElementById('results');
+const metaEl = document.getElementById('meta');
+const searchFieldEl = document.querySelector('.search-field');
+const scriptControlsEl = document.getElementById('script-controls');
+const seasonSelect = document.getElementById('season-select');
+const episodeSelect = document.getElementById('episode-select');
+let displayLimit = PAGE_SIZE;
+let currentMode = 'search';
+
+const showSwitchEl = document.getElementById('show-switch');
+
+function distinctShows() {
+  const seen = new Map();
+  for (const ep of episodes) {
+    if (!seen.has(ep.show)) seen.set(ep.show, ep.showName);
+  }
+  return [...seen.entries()].map(([id, name]) => ({ id, name }));
+}
+
+const allShows = distinctShows();
+let currentShow = localStorage.getItem('replikShow');
+if (!allShows.some(s => s.id === currentShow)) {
+  currentShow = allShows.length ? allShows[0].id : null;
+}
+
+function renderShowTabs() {
+  if (allShows.length <= 1) {
+    showSwitchEl.hidden = true;
+    showSwitchEl.innerHTML = '';
+    return;
+  }
+  showSwitchEl.hidden = false;
+  showSwitchEl.innerHTML = allShows.map(s =>
+    `<button class="show-btn${s.id === currentShow ? ' active' : ''}" data-show="${escapeAttr(s.id)}" type="button">${escapeHtml(s.name)}</button>`
+  ).join('');
+  showSwitchEl.querySelectorAll('.show-btn').forEach(btn => {
+    btn.addEventListener('click', () => switchShow(btn.dataset.show));
+  });
+}
+
+function switchShow(showId) {
+  if (showId === currentShow) return;
+  currentShow = showId;
+  localStorage.setItem('replikShow', currentShow);
+  renderShowTabs();
+  populateScriptSelectors();
+  displayLimit = PAGE_SIZE;
+  render();
+}
+
+function populateEpisodeSelect(season) {
+  const eps = episodes.filter(ep => ep.season === season && ep.show === currentShow);
+  const options = eps.map(ep => {
+    const label = episodeShortCode(ep);
+    return `<option value="${escapeAttr(ep.episode)}">${escapeHtml(label)}</option>`;
+  }).join('');
+  episodeSelect.innerHTML = `<option value="">Bölüm seç…</option>` + options;
+}
+
+function populateScriptSelectors() {
+  const seasons = [...new Set(episodes.filter(ep => ep.show === currentShow).map(ep => ep.season))];
+  const options = seasons.map(s => `<option value="${escapeAttr(s)}">${escapeHtml(s)}</option>`).join('');
+  seasonSelect.innerHTML = `<option value="">Sezon seç…</option>` + options;
+  episodeSelect.innerHTML = `<option value="">Bölüm seç…</option>`;
+}
+
+renderShowTabs();
+
+function switchMode(mode) {
+  currentMode = mode;
+  document.querySelectorAll('.mode-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
+  searchFieldEl.hidden = mode !== 'search';
+  scriptControlsEl.hidden = mode !== 'script';
+  displayLimit = PAGE_SIZE;
+  render();
+}
+
+document.querySelectorAll('.mode-btn').forEach(btn => {
+  btn.addEventListener('click', () => switchMode(btn.dataset.mode));
+});
+seasonSelect.addEventListener('change', () => {
+  if (seasonSelect.value) {
+    populateEpisodeSelect(seasonSelect.value);
+  } else {
+    episodeSelect.innerHTML = `<option value="">Bölüm seç…</option>`;
+  }
+  displayLimit = PAGE_SIZE;
+  render();
+});
+episodeSelect.addEventListener('change', () => {
+  displayLimit = PAGE_SIZE;
+  render();
+});
+populateScriptSelectors();
+
+function pauseAllOtherVideos(exceptVideo) {
+  document.querySelectorAll('.editor video').forEach((v) => {
+    if (v !== exceptVideo && !v.paused) v.pause();
+  });
+}
+
+function buildCard(r, query) {
+  const div = document.createElement('div');
+  div.className = 'result';
+  div.dataset.episode = r.episode;
+  div.dataset.episodeLabel = r.episodeLabel || r.episode;
+  div.dataset.start = r.start;
+  div.dataset.end = r.end;
+  div.dataset.text = r.text;
+  const liked = likedIds.has(lineId(r));
+  const thumbUrl = `/api/thumb?episode=${encodeURIComponent(r.episode)}&start=${r.start}`;
+  div.innerHTML = `
+    <div class="card-body">
+      <img class="thumb" loading="lazy" src="${thumbUrl}" alt="" onerror="this.remove()">
+      <div class="card-content">
+        <div class="result-head">
+          <span class="meta-group">
+            <span class="ep">${escapeHtml(r.episodeLabel || r.episode)}</span>
+            <span class="time">${fmtTime(r.start)} · ${r.start.toFixed(1)}s</span>
+          </span>
+          <button class="like-btn" aria-label="Beğen">${heartIcon(liked)}</button>
+        </div>
+        ${r.prev ? `<div class="ctx">${escapeHtml(r.prev)}</div>` : ''}
+        <div class="text">${highlight(r.text, query)}</div>
+        ${r.next ? `<div class="ctx">${escapeHtml(r.next)}</div>` : ''}
+        <div class="ctx-more"></div>
+        ${(r._idx + 2 < r._ep.lines.length) ? `<button class="more-ctx-btn" type="button">+ Sahnenin devamı</button>` : ''}
+      </div>
+    </div>
+    <div class="editor"></div>
+  `;
+
+  const moreBtn = div.querySelector('.more-ctx-btn');
+  if (moreBtn) {
+    const ctxMore = div.querySelector('.ctx-more');
+    const editorEl = div.querySelector('.editor');
+    const MAX_EXTRA = 10;
+    let shown = 0;
+    let rebuildTimer = null;
+    moreBtn.addEventListener('click', (e) => {
+      e.stopPropagation(); // kartın kendisine tıklama (editör aç/kapa) ile çakışmasın
+      shown++;
+      const idx = r._idx + 1 + shown;
+      const line = r._ep.lines[idx];
+      if (line) {
+        const p = document.createElement('div');
+        p.className = 'ctx';
+        p.textContent = line[2];
+        ctxMore.appendChild(p);
+
+        // Sahnenin devamını sadece metin olarak değil, klibin kendisine de yansıt:
+        // bitiş süresini bu satırın sonuna uzat. Metin eklemek bedava (sunucuya
+        // gitmiyor); video/önizlemeyi her tıkta yeniden kurmak ise her seferinde
+        // yeni bir ffmpeg işi tetikler — biri art arda "10'a kadar git" diye hızlı
+        // tıklarsa 10 gereksiz önizleme üretilmesin diye bu kısmı DEBOUNCE ediyoruz:
+        // tıklama bitip ~500ms sakin kalınca sadece BİR kez gerçek önizleme kurulur.
+        div.dataset.end = String(line[1]);
+        if (editorEl.dataset.built) {
+          clearTimeout(rebuildTimer);
+          rebuildTimer = setTimeout(() => {
+            if (!editorEl.classList.contains('open')) return; // bu arada kapatıldıysa boşuna kurma
+            const oldVideo = editorEl.querySelector('video');
+            if (oldVideo) {
+              oldVideo.pause();
+              oldVideo.removeAttribute('src');
+              oldVideo.load();
+            }
+            buildEditor(div);
+          }, 500);
+        }
+      }
+      const nextIdx = idx + 1;
+      if (shown >= MAX_EXTRA || nextIdx >= r._ep.lines.length) {
+        moreBtn.remove();
+      }
+    });
+  }
+
+  return div;
+}
+
+function clearResults() {
+  // Açık bir editördeki video oynatılıyorken resultsEl.innerHTML = '' ile DOM'dan
+  // kaldırılırsa bazı tarayıcılarda arka planda çalmaya devam edebiliyor (yeni
+  // sonuçların videosuyla üst üste biniyordu) — önce bilerek durduruyoruz.
+  resultsEl.querySelectorAll('video').forEach((v) => v.pause());
+  resultsEl.innerHTML = '';
+}
+
+function renderList(items, query, emptyMessage) {
+  clearResults();
+  if (items.length === 0) {
+    resultsEl.innerHTML = `<div class="empty">${emptyMessage}</div>`;
+    return 0;
+  }
+  const shown = items.slice(0, displayLimit);
+  const frag = document.createDocumentFragment();
+  shown.forEach((r) => frag.appendChild(buildCard(r, query)));
+  resultsEl.appendChild(frag);
+
+  if (items.length > shown.length) {
+    const wrap = document.createElement('div');
+    wrap.className = 'load-more-wrap';
+    const more = document.createElement('button');
+    more.className = 'btn';
+    more.textContent = `Daha fazla göster (${items.length - shown.length} tane daha)`;
+    more.addEventListener('click', () => { displayLimit += PAGE_SIZE; render(); });
+    wrap.appendChild(more);
+    resultsEl.appendChild(wrap);
+  }
+  return shown.length;
+}
+
+function render() {
+  if (currentMode === 'script') {
+    const ep = episodes.find(e => e.episode === episodeSelect.value);
+    if (!ep) {
+      clearResults();
+      metaEl.textContent = 'Bir sezon ve bölüm seçin.';
+      return;
+    }
+    const epRows = episodeRowsFor(ep);
+    const shown = renderList(epRows, '', 'Bu bölümde replik yok.');
+    metaEl.textContent = epRows.length > shown
+      ? `${epRows.length} replik (ilk ${shown} gösteriliyor)`
+      : `${epRows.length} replik`;
+    return;
+  }
+
+  const showRows = rows.filter(r => r.show === currentShow);
+  const query = qInput.value.trim();
+  if (!query) {
+    clearResults();
+    const showEpisodeCount = episodes.filter(ep => ep.show === currentShow).length;
+    metaEl.textContent = `${showRows.length.toLocaleString('tr-TR')} replik, ${showEpisodeCount} bölüm indekslendi.`;
+    return;
+  }
+  const ql = trLower(query);
+  const allMatches = showRows.filter(r => trLower(r.text).includes(ql));
+  const shown = renderList(allMatches, query, 'Sonuç bulunamadı.');
+  metaEl.textContent = allMatches.length > shown
+    ? `${allMatches.length} eşleşme (ilk ${shown} gösteriliyor)`
+    : `${allMatches.length} eşleşme`;
+}
+
+function buildEditor(resultDiv) {
+  const editor = resultDiv.querySelector('.editor');
+  const episode = resultDiv.dataset.episode;
+  const start = parseFloat(resultDiv.dataset.start);
+  const end = parseFloat(resultDiv.dataset.end);
+  const text = resultDiv.dataset.text;
+  const previewStart = Math.max(0, start - PAD);
+  const previewUrl = `/api/preview?episode=${encodeURIComponent(episode)}&start=${previewStart}&end=${end + PAD}`;
+
+  editor.innerHTML = `
+    <video controls playsinline preload="auto" src="${previewUrl}"></video>
+    <div class="status">Önizleme yükleniyor…</div>
+    <div class="waveform-wrap">
+      <canvas class="waveform-canvas" height="40"></canvas>
+      <div class="wf-marker wf-start"></div>
+      <div class="wf-marker wf-end"></div>
+    </div>
+    <div class="trim-row">
+      <label>Başlangıç</label>
+      <input type="range" class="trim-start" min="0" max="10" step="0.04" value="0">
+      <input type="number" class="trim-start-num" min="0" max="10" step="0.04" value="0.0">
+    </div>
+    <div class="trim-row">
+      <label>Bitiş</label>
+      <input type="range" class="trim-end" min="0" max="10" step="0.04" value="10">
+      <input type="number" class="trim-end-num" min="0" max="10" step="0.04" value="10.0">
+    </div>
+    <div class="editor-controls">
+      <button class="btn play-sel">▶ Seçimi oynat</button>
+      <input type="text" class="filename" value="${escapeAttr(text)}">
+    </div>
+    <div class="editor-controls">
+      <a class="btn btn-primary dl-video" href="#">Video indir</a>
+      <a class="btn dl-audio" href="#">Ses indir</a>
+    </div>
+  `;
+
+  const FRAME = 0.04; // ~1 kare (25fps)
+  const video = editor.querySelector('video');
+  const startSlider = editor.querySelector('.trim-start');
+  const endSlider = editor.querySelector('.trim-end');
+  const startNum = editor.querySelector('.trim-start-num');
+  const endNum = editor.querySelector('.trim-end-num');
+  const status = editor.querySelector('.status');
+  const filenameInput = editor.querySelector('.filename');
+  const dlVideo = editor.querySelector('.dl-video');
+  const dlAudio = editor.querySelector('.dl-audio');
+  const waveformCanvas = editor.querySelector('.waveform-canvas');
+  const wfStartMarker = editor.querySelector('.wf-start');
+  const wfEndMarker = editor.querySelector('.wf-end');
+  let waveformPeaks = [];
+
+  function drawWaveform() {
+    if (!waveformPeaks.length) return;
+    const w = waveformCanvas.clientWidth || waveformCanvas.parentElement.clientWidth;
+    const h = waveformCanvas.clientHeight || 40;
+    const dpr = window.devicePixelRatio || 1;
+    waveformCanvas.width = w * dpr;
+    waveformCanvas.height = h * dpr;
+    const ctx = waveformCanvas.getContext('2d');
+    ctx.scale(dpr, dpr);
+    ctx.clearRect(0, 0, w, h);
+    const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#3461ea';
+    ctx.fillStyle = accent;
+    const n = waveformPeaks.length;
+    const barW = w / n;
+    const mid = h / 2;
+    for (let i = 0; i < n; i++) {
+      const [mn, mx] = waveformPeaks[i];
+      const y1 = mid - Math.max(0.03, mx) * mid;
+      const y2 = mid - Math.min(-0.03, mn) * mid;
+      ctx.fillRect(i * barW, y1, Math.max(1, barW - 1), Math.max(1, y2 - y1));
+    }
+  }
+
+  function updateWaveformMarkers() {
+    const dur = parseFloat(endSlider.max) || 1;
+    const s = parseFloat(startSlider.value) || 0;
+    const e = parseFloat(endSlider.value) || dur;
+    wfStartMarker.style.left = `${Math.min(100, Math.max(0, (s / dur) * 100))}%`;
+    wfEndMarker.style.left = `${Math.min(100, Math.max(0, (e / dur) * 100))}%`;
+  }
+
+  fetch(`/api/waveform?episode=${encodeURIComponent(episode)}&start=${previewStart}&end=${end + PAD}`)
+    .then(resp => resp.ok ? resp.json() : { peaks: [] })
+    .then(data => {
+      waveformPeaks = (data && data.peaks) || [];
+      drawWaveform();
+      updateWaveformMarkers();
+    })
+    .catch(() => {});
+
+  video.addEventListener('error', () => {
+    status.textContent = 'Önizleme yüklenemedi (sunucu çalışıyor mu? python server.py)';
+  });
+
+  video.addEventListener('loadedmetadata', () => {
+    status.textContent = '';
+    const dur = isFinite(video.duration) ? video.duration : (end + PAD - previewStart);
+    [startSlider, endSlider, startNum, endNum].forEach(el => { el.max = dur.toFixed(2); });
+    const defaultStart = Math.max(0, Math.min(start - previewStart, dur));
+    const defaultEnd = Math.max(defaultStart + FRAME, Math.min(end - previewStart, dur));
+    setStart(defaultStart, false);
+    setEnd(defaultEnd, false);
+    updateDownloadLinks();
+    video.play().catch(() => {}); // tarayıcı otomatik oynatmayı engellerse sessizce yut, kullanıcı ▶'a basar
+  });
+
+  function setStart(v, sync = true) {
+    v = Math.max(0, Math.min(v, parseFloat(endSlider.value || endSlider.max) - FRAME));
+    startSlider.value = v.toFixed(2);
+    startNum.value = v.toFixed(2);
+    updateWaveformMarkers();
+    if (sync) video.currentTime = v;
+  }
+  function setEnd(v, sync = true) {
+    const maxV = parseFloat(endSlider.max);
+    v = Math.min(maxV, Math.max(v, parseFloat(startSlider.value || 0) + FRAME));
+    endSlider.value = v.toFixed(2);
+    endNum.value = v.toFixed(2);
+    updateWaveformMarkers();
+    if (sync) video.currentTime = v;
+  }
+
+  function updateDownloadLinks() {
+    const absStart = (previewStart + parseFloat(startSlider.value)).toFixed(2);
+    const absEnd = (previewStart + parseFloat(endSlider.value)).toFixed(2);
+    const name = encodeURIComponent(filenameInput.value.trim() || 'klip');
+    dlVideo.href = `/api/export?episode=${encodeURIComponent(episode)}&start=${absStart}&end=${absEnd}&kind=video&name=${name}`;
+    dlAudio.href = `/api/export?episode=${encodeURIComponent(episode)}&start=${absStart}&end=${absEnd}&kind=audio&name=${name}`;
+  }
+
+  startSlider.addEventListener('input', () => { setStart(parseFloat(startSlider.value)); updateDownloadLinks(); });
+  endSlider.addEventListener('input', () => { setEnd(parseFloat(endSlider.value)); updateDownloadLinks(); });
+  startNum.addEventListener('input', () => {
+    if (startNum.value === '') return;
+    setStart(parseFloat(startNum.value) || 0);
+    updateDownloadLinks();
+  });
+  endNum.addEventListener('input', () => {
+    if (endNum.value === '') return;
+    setEnd(parseFloat(endNum.value) || 0);
+    updateDownloadLinks();
+  });
+  filenameInput.addEventListener('input', updateDownloadLinks);
+
+  // Oynatma nasıl başlarsa başlasın (native ▶ dahil) seçili aralıkla sınırlı kalsın
+  video.addEventListener('play', () => {
+    const s = parseFloat(startSlider.value);
+    const e = parseFloat(endSlider.value);
+    if (video.currentTime < s - 0.02 || video.currentTime >= e - 0.02) {
+      video.currentTime = s;
+    }
+  });
+  video.addEventListener('timeupdate', () => {
+    if (video.paused) return; // zaten durmuşsa tekrar tekrar seek tetikleyip "yükleniyor" döngüsüne girme
+    const e = parseFloat(endSlider.value);
+    if (video.currentTime >= e) {
+      // Seçili aralığın sonuna gelince baştan sarıp oynatmaya devam et (döngü varsayılan davranış)
+      video.currentTime = parseFloat(startSlider.value);
+      video.play();
+    }
+  });
+  // Bitiş saniyesi klibin tam sonuna denk gelirse tarayıcı timeupdate'ten önce
+  // kendi "ended" durumuna geçip videoyu durdurabilir; o durumda da döngü kopmasın.
+  video.addEventListener('ended', () => {
+    video.currentTime = parseFloat(startSlider.value);
+    video.play();
+  });
+
+  editor.querySelector('.play-sel').addEventListener('click', () => {
+    video.currentTime = parseFloat(startSlider.value);
+    video.play();
+  });
+
+}
+
+resultsEl.addEventListener('click', (e) => {
+  const likeBtn = e.target.closest('button.like-btn');
+  if (likeBtn) {
+    const resultDiv = likeBtn.closest('.result');
+    const id = resultDiv.dataset.episodeLabel + '|' + resultDiv.dataset.start;
+    const wasLiked = likedIds.has(id);
+    // Optimistic UI: hemen göster, arka planda sunucuya yaz; başarısız olursa geri al.
+    if (wasLiked) { likedIds.delete(id); likeBtn.innerHTML = heartIcon(false); }
+    else { likedIds.add(id); likeBtn.innerHTML = heartIcon(true); }
+    fetch('/api/likes/toggle', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    }).then((resp) => {
+      if (!resp.ok) throw new Error('toggle başarısız');
+    }).catch(() => {
+      if (wasLiked) { likedIds.add(id); likeBtn.innerHTML = heartIcon(true); }
+      else { likedIds.delete(id); likeBtn.innerHTML = heartIcon(false); }
+    });
+    return;
+  }
+  const cardBody = e.target.closest('.card-body');
+  if (!cardBody) return;
+  const resultDiv = cardBody.closest('.result');
+  const editor = resultDiv.querySelector('.editor');
+  const isOpen = editor.classList.contains('open');
+  if (isOpen) {
+    const video = editor.querySelector('video');
+    if (video) video.pause();
+    editor.classList.remove('open');
+  } else {
+    if (!editor.dataset.built) {
+      buildEditor(resultDiv);
+      editor.dataset.built = '1';
+    }
+    editor.classList.add('open');
+    // Aynı anda sadece bir klip oynasın — başka kartlar kapatılmadan yeni bir
+    // kart açılırsa hepsi arka planda üst üste çalmaya devam ediyordu.
+    pauseAllOtherVideos(editor.querySelector('video'));
+  }
+});
+
+document.getElementById('randomLiked').addEventListener('click', () => {
+  const likedRows = rows.filter(r => likedIds.has(lineId(r)) && r.show === currentShow);
+  clearResults();
+  if (likedRows.length === 0) {
+    metaEl.textContent = 'Henüz beğenilen replik yok (kartlardaki kalp ikonuna tıkla).';
+    return;
+  }
+  qInput.value = '';
+  const pick = likedRows[Math.floor(Math.random() * likedRows.length)];
+  metaEl.textContent = 'Beğenilenler arasından rastgele:';
+  resultsEl.appendChild(buildCard(pick, ''));
+});
+
+let debounceTimer;
+qInput.addEventListener('input', () => {
+  clearTimeout(debounceTimer);
+  displayLimit = PAGE_SIZE;
+  debounceTimer = setTimeout(render, 80);
+});
+
+loadLikedIds().then((set) => { likedIds = set; render(); });
+</script>
+</body>
+</html>
