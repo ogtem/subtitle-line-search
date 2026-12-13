@@ -173,7 +173,9 @@
   }
   .editor.open { display: block; }
   .editor video { width: 100%; max-height: 300px; border-radius: 9px; background: #000; display: block; }
-  .editor .status { color: var(--muted); font-size: 0.82rem; padding: 10px 0; }
+  .editor .status { color: var(--muted); font-size: 0.82rem; padding: 10px 0; display: flex; align-items: center; gap: 7px; }
+  .editor .status-spinner { flex-shrink: 0; }
+  .editor .status.done .status-spinner { display: none; }
 
   .trim-row { display: flex; align-items: center; gap: 10px; margin-top: 11px; font-size: 0.82rem; }
   .trim-row label { width: 60px; color: var(--muted); flex-shrink: 0; }
@@ -328,9 +330,9 @@ const episodes = JSON.parse(document.getElementById('raw-data').textContent);
 const PAD = 3; // önizleme penceresi: eşleşmenin ±3 saniye öncesi/sonrası
 const PAGE_SIZE = 200;
 
-// Varsayılan olarak 5. sezon (show1/Season 05) altyazıları yapay zeka ile
-// otomatik üretildi, diğer sezonlar gibi elle hazırlanmadı -- bu yüzden
-// sadece bu sezonda "AI" rozeti gösterilir.
+// 5. sezon (show1/Season 05) altyazıları yapay zeka ile otomatik üretildi,
+// diğer sezonlar gibi elle hazırlanmadı -- bu yüzden sadece bu sezonda "AI"
+// rozeti gösterilir. Bu sabit kalıyor (gerçek bir olgu, değişmiyor).
 const AI_TRANSCRIBED_SHOW = 'show1';
 const AI_TRANSCRIBED_SEASON = 'Season 05';
 function isAiLine(r) {
@@ -782,7 +784,12 @@ function buildEditor(resultDiv) {
 
   editor.innerHTML = `
     <video controls playsinline preload="auto" src="${previewUrl}"></video>
-    <div class="status">Önizleme yükleniyor…</div>
+    <div class="status">
+      <!-- Vendored, unmodified: "ring-resize" from svg-spinners
+           (https://github.com/n3r4zzurr0/svg-spinners), MIT, (c) Utkarsh Verma. -->
+      <svg class="status-spinner" width="14" height="14" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><style>.spinner_V8m1{transform-origin:center;animation:spinner_zKoa 2s linear infinite}.spinner_V8m1 circle{stroke-linecap:round;animation:spinner_YpZS 1.5s ease-in-out infinite}@keyframes spinner_zKoa{100%{transform:rotate(360deg)}}@keyframes spinner_YpZS{0%{stroke-dasharray:0 150;stroke-dashoffset:0}47.5%{stroke-dasharray:42 150;stroke-dashoffset:-16}95%,100%{stroke-dasharray:42 150;stroke-dashoffset:-59}}</style><g class="spinner_V8m1"><circle cx="12" cy="12" r="9.5" fill="none" stroke-width="3"></circle></g></svg>
+      <span class="status-text">Önizleme yükleniyor…</span>
+    </div>
     <div class="waveform-wrap">
       <canvas class="waveform-canvas" height="40"></canvas>
       <div class="wf-marker wf-start"></div>
@@ -825,6 +832,7 @@ function buildEditor(resultDiv) {
   const startNum = editor.querySelector('.trim-start-num');
   const endNum = editor.querySelector('.trim-end-num');
   const status = editor.querySelector('.status');
+  const statusText = editor.querySelector('.status-text');
   const filenameInput = editor.querySelector('.filename');
   const dlVideo = editor.querySelector('.dl-video');
   const dlAudio = editor.querySelector('.dl-audio');
@@ -874,11 +882,13 @@ function buildEditor(resultDiv) {
     .catch(() => {});
 
   video.addEventListener('error', () => {
-    status.textContent = 'Önizleme yüklenemedi (sunucu çalışıyor mu? python server.py)';
+    status.classList.add('done'); // spinneri gizle -- artık dönen bir şey yok, hata var
+    statusText.textContent = 'Önizleme yüklenemedi (sunucu çalışıyor mu? python server.py)';
   });
 
   video.addEventListener('loadedmetadata', () => {
-    status.textContent = '';
+    status.classList.add('done');
+    statusText.textContent = '';
     const dur = isFinite(video.duration) ? video.duration : (end + PAD - previewStart);
     [startSlider, endSlider, startNum, endNum].forEach(el => { el.max = dur.toFixed(2); });
     const defaultStart = Math.max(0, Math.min(start - previewStart, dur));
