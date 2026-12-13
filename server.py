@@ -24,6 +24,13 @@ import auth
 import generate_totp_secret as totp_admin
 from shows_config import all_video_roots, data_dir
 
+# DATA_DIR yalnızca container/dağıtım ortamında set edilir, yerel geliştirmede
+# (python server.py) hiç yok -- bunu "üretimde miyiz" sinyali olarak kullanıyoruz:
+# oturum çerezine Secure bayrağı sadece HTTPS arkasındaki gerçek dağıtımda
+# eklenmeli, yerel http://localhost'ta Secure'lu bir çerez tarayıcı tarafından
+# hiç gönderilmeyip girişi kırar.
+IS_PRODUCTION = bool(os.environ.get("DATA_DIR"))
+
 DATA_DIR = data_dir()
 CACHE_DIR = DATA_DIR / "cache" / "previews"
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
@@ -130,6 +137,14 @@ SRT_TIME_RE = re.compile(
 )
 
 
+def _is_safe_suggestion_text(text: str) -> bool:
+    """Bir düzeltme önerisi tek bir diyalog satırı olmalı. İçine satır sonu
+    veya kendi SRT zaman damgası gömülürse apply_suggestion_to_srt bunu
+    yazdığında .srt'ye sahibin onaylamadığı ikinci bir blok eklenmiş olur;
+    bu yüzden tek satırlık düz metin dışında her şey reddedilir."""
+    return bool(text) and "\n" not in text and not SRT_TIME_RE.search(text)
+
+
 def _srt_to_seconds(h, m, s, ms):
     return int(h) * 3600 + int(m) * 60 + int(s) + int(ms) / 1000
 
@@ -152,6 +167,8 @@ def apply_suggestion_to_srt(item: dict) -> bool:
     (build_html.py) ham .srt'nin daha hassas değerleriyle tolerans içinde
     eşleştirilir; metin de ayrıca karşılaştırılarak yanlış bloğa yazma riski
     azaltılır."""
+    if not _is_safe_suggestion_text(item["suggested_text"]):
+        return False
     srt_path = DATA_DIR / "subs" / item["show"] / item["season"] / f"{item['episode']}.srt"
     if not srt_path.exists():
         return False
@@ -491,9 +508,10 @@ class Handler(SimpleHTTPRequestHandler):
         user_id = auth.verify_totp_any_user(code)
         if user_id:
             cookie_value = auth.make_session_cookie(user_id)
+            secure_attr = "; Secure" if IS_PRODUCTION else ""
             return self._send_json(200, {"ok": True}, {
                 "Set-Cookie": f"{auth.COOKIE_NAME}={cookie_value}; Max-Age={7 * 24 * 3600}; "
-                              f"Path=/; HttpOnly; SameSite=Lax",
+                              f"Path=/; HttpOnly; SameSite=Lax{secure_attr}",
             })
         return self._send_json(401, {"ok": False, "error": "invalid_code"})
 
@@ -536,6 +554,8 @@ class Handler(SimpleHTTPRequestHandler):
         suggested_text = str(body.get("suggested_text", "")).strip()
         if not episode or not original_text or not suggested_text:
             return self._send_json(400, {"error": "missing_fields"})
+        if not _is_safe_suggestion_text(suggested_text):
+            return self._send_json(400, {"error": "invalid_text"})
         # Arayüz bu düzeltme butonunu zaten sadece sahibin açtığı bölümlerde
         # gösteriyor; burada da sunucu tarafında zorunlu kılınır -- API
         # doğrudan çağrılsa bile açılmamış bir bölüme dokunulamaz.
@@ -612,7 +632,7 @@ class Handler(SimpleHTTPRequestHandler):
         if any(u["id"] == new_id for u in users):
             return self._send_json(409, {"error": "already_exists"})
         secret = base64.b32encode(secrets.token_bytes(20)).decode("ascii").rstrip("=")
-        users.append({"id": new_id, "name": name, "totp_secret": secret})
+        users.append({"id": new_id, "name": name, "totp_secret": secret, "session_epoch": 0})
         totp_admin.save_users(users)
         return self._send_json(200, {
             "ok": True, "id": new_id, "name": name,
@@ -647,6 +667,10 @@ class Handler(SimpleHTTPRequestHandler):
             return self._send_json(404, {"error": "not_found"})
         secret = base64.b32encode(secrets.token_bytes(20)).decode("ascii").rstrip("=")
         match["totp_secret"] = secret
+        # Epoch'u artırmak, bu kullanıcının o ana kadar alınmış tüm oturum
+        # çerezlerini anında geçersiz kılar (bkz. auth.py) -- sırrı sıfırlamak
+        # gerçekten erişimi kesmiş olur, eski çerezler yaşamaya devam etmez.
+        match["session_epoch"] = int(match.get("session_epoch", 0)) + 1
         totp_admin.save_users(users)
         return self._send_json(200, {
             "ok": True, "id": target_id, "name": match["name"],
@@ -834,7 +858,10 @@ class Handler(SimpleHTTPRequestHandler):
             name = slugify(name)
             ext = "mp3" if kind == "audio" else "mp4"
             fname = f"{name}.{ext}"
-            tmp_out = CACHE_DIR / f"export_{int(time.time() * 1000)}.{ext}"
+            # thumb/waveform/preview ile aynı desen: tahmin edilemez ad, aynı
+            # anda gelen iki export isteği çakışıp birinin çıktısını diğerine
+            # okutmasın.
+            tmp_out = CACHE_DIR / f".tmp-export-{uuid.uuid4().hex}.{ext}"
 
             cmd = ["ffmpeg", "-y"] + ffmpeg_input_args() + ["-ss", str(start), "-i", str(video), "-t", str(dur)]
             if kind == "audio":

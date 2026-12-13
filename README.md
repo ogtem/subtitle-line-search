@@ -36,7 +36,7 @@ address, credential and piece of dialogue removed. Works with any video +
   user can propose a fixed transcription and/or a better start/end time for
   a line. The owner reviews pending suggestions on `/suggestions.html` and
   approving one writes the change straight into the source `.srt` and
-  rebuilds the index.
+  rebuilds the index. Suggested text is limited to a single line.
 - A settings page (`/settings.html`, owner only) for adding/resetting/
   removing users and for turning correction suggestions on or off per
   episode, season, or whole show.
@@ -132,7 +132,9 @@ are placeholders, edit them to match your host. `DATA_DIR=/data` is set in
 the image so generated data (subtitles, index, cache, clips) lives in a
 mounted volume while the code stays in the image. An Intel iGPU with
 `/dev/dri` passthrough gets hardware-accelerated (VAAPI) encoding;
-otherwise it falls back to software `libx264`.
+otherwise it falls back to software `libx264`. The container runs as a
+non-root user, so the host directory you mount as `/data` needs to be
+writable by uid 1000.
 
 `deploy.sh` is a small helper for pushing the app files to a remote host
 over SSH, rebuilding the image there and waiting for the health check —

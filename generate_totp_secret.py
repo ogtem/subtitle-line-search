@@ -68,7 +68,7 @@ def cmd_add(user_id: str, name: str):
         sys.exit(1)
 
     totp_secret = base64.b32encode(secrets.token_bytes(20)).decode("ascii").rstrip("=")
-    users.append({"id": user_id, "name": name, "totp_secret": totp_secret})
+    users.append({"id": user_id, "name": name, "totp_secret": totp_secret, "session_epoch": 0})
     save_users(users)
 
     print(f"'{name}' ({user_id}) users.json'a eklendi: {USERS_PATH}")

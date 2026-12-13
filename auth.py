@@ -81,14 +81,16 @@ def _totp_matches(code: str, secret_b32: str, window: int = 1,
 def verify_totp_any_user(code, for_time: float | None = None) -> str | None:
     """Girilen kodu KAYITLI HER kullanıcının kendi sırrına karşı dener;
     eşleşen olursa o kullanıcının id'sini döner, yoksa None. Böylece giriş
-    ekranında kullanıcı adı seçmeye gerek kalmaz — kod kimin olduğunu söyler."""
+    ekranında kullanıcı adı seçmeye gerek kalmaz — kod kimin olduğunu söyler.
+
+    Birden fazla kullanıcı aynı anda aynı kodla eşleşirse kodun kime ait
+    olduğu belirsiz demektir; birini rastgele seçmek yerine girişi
+    reddediyoruz."""
     code = (code or "").strip()
     if not code.isdigit() or len(code) != 6:
         return None
-    for user in load_users():
-        if _totp_matches(code, user["totp_secret"], for_time=for_time):
-            return user["id"]
-    return None
+    matches = [u["id"] for u in load_users() if _totp_matches(code, u["totp_secret"], for_time=for_time)]
+    return matches[0] if len(matches) == 1 else None
 
 
 def user_name(user_id: str) -> str:
@@ -99,10 +101,25 @@ def user_name(user_id: str) -> str:
 
 
 # ---- İmzalı, durumsuz oturum çerezi (kullanıcı kimliğini de taşır) ----
+#
+# Çerez durumsuz olduğu için (sunucuda bir oturum listesi yok), sadece
+# kullanıcı id + son kullanma zamanını imzalamak TOTP sırrının sıfırlanmasını
+# eski çerezlere yansıtamıyordu. Bunun yerine çerezin içine kullanıcının o
+# anki "session_epoch" değerini de gömüp her doğrulamada kullanıcının güncel
+# değeriyle karşılaştırıyoruz: sıfırlama bu değeri artırınca, o ana kadar
+# verilmiş tüm çerezler anında geçersiz olur.
+
+def _current_session_epoch(user_id: str) -> int | None:
+    for user in load_users():
+        if user["id"] == user_id:
+            return int(user.get("session_epoch", 0))
+    return None
+
 
 def make_session_cookie(user_id: str, ttl_seconds: int = 7 * 24 * 3600, now: float | None = None) -> str:
+    epoch = _current_session_epoch(user_id) or 0
     expiry = int((now if now is not None else time.time())) + ttl_seconds
-    payload = f"{user_id}.{expiry}"
+    payload = f"{user_id}.{epoch}.{expiry}"
     sig = hmac.new(SESSION_SECRET, payload.encode("utf-8"), hashlib.sha256).hexdigest()
     return f"{payload}.{sig}"
 
@@ -111,17 +128,20 @@ def verify_session_cookie(value: str | None, now: float | None = None) -> str | 
     """Geçerliyse kullanıcı id'sini, değilse None döner."""
     if not value:
         return None
-    parts = value.rsplit(".", 2)
-    if len(parts) != 3:
+    parts = value.rsplit(".", 3)
+    if len(parts) != 4:
         return None
-    user_id, expiry_str, sig = parts
-    if not user_id or not expiry_str.isdigit():
+    user_id, epoch_str, expiry_str, sig = parts
+    if not user_id or not epoch_str.isdigit() or not expiry_str.isdigit():
         return None
-    payload = f"{user_id}.{expiry_str}"
+    payload = f"{user_id}.{epoch_str}.{expiry_str}"
     expected = hmac.new(SESSION_SECRET, payload.encode("utf-8"), hashlib.sha256).hexdigest()
     if not hmac.compare_digest(expected, sig):
         return None
     if int(expiry_str) <= (now if now is not None else time.time()):
+        return None
+    current_epoch = _current_session_epoch(user_id)
+    if current_epoch is None or int(epoch_str) != current_epoch:
         return None
     return user_id
 

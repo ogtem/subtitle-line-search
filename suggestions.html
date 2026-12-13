@@ -58,8 +58,10 @@
   .time.old { text-decoration: line-through; opacity: 0.7; }
   .time.new { color: var(--accent); font-weight: 600; }
   .diff { font-size: 0.95rem; line-height: 1.5; margin: 6px 0; }
-  .diff .old { color: var(--muted); text-decoration: line-through; display: block; }
-  .diff .new { color: var(--text); font-weight: 600; display: block; }
+  /* pre-wrap: önerilen metindeki bir satır sonu tarayıcının varsayılan
+     boşluk-birleştirmesiyle görünmez olmasın, onaylamadan önce fark edilebilsin. */
+  .diff .old { color: var(--muted); text-decoration: line-through; display: block; white-space: pre-wrap; }
+  .diff .new { color: var(--text); font-weight: 600; display: block; white-space: pre-wrap; }
   .meta-line { color: var(--muted); font-size: 0.78rem; margin-top: 4px; }
   .actions { display: flex; gap: 8px; margin-top: 11px; }
   .btn {
