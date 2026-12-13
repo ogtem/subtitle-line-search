@@ -5,7 +5,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-COPY server.py shows_config.py build_html.py build_index.py extract_subs.py clip.py cleanup_cache.py search_template.html manifest.json auth.py login.html ./
+COPY server.py shows_config.py build_html.py build_index.py extract_subs.py clip.py cleanup_cache.py search_template.html manifest.json auth.py login.html suggestions.html settings.html generate_totp_secret.py ./
 COPY icons ./icons
 
 ENV DATA_DIR=/data

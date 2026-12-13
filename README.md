@@ -16,8 +16,10 @@ address, credential and piece of dialogue removed. Works with any video +
 
 - Indexes `.srt` subtitle files (extracted from `.mkv`/`.mp4` via `ffmpeg` if
   not already present) into one flat JSON search index.
-- Serves a single static HTML page. Search is client-side substring
-  matching, with Turkish case folding handled by hand since JS's
+- Serves a single static HTML page. Search runs client-side: it splits the
+  query into words and matches them in order with any punctuation/whitespace
+  in between, so "iyi akşamlar" also matches "iyi, akşamlar" in the
+  subtitles. Turkish case folding is handled by hand since JS's
   `toLowerCase()` mishandles `İ`/`I`.
 - On click, generates a short low-res preview clip with `ffmpeg` and serves
   it with HTTP Range support so the `<video>` element is seekable.
@@ -30,6 +32,14 @@ address, credential and piece of dialogue removed. Works with any video +
   rate limiting on login and on the ffmpeg endpoints.
 - Multi-show support: the data model already handles more than one
   show/library; the UI shows a switcher once more than one is configured.
+- Correction suggestions: for episodes the owner has opened up, any logged-in
+  user can propose a fixed transcription and/or a better start/end time for
+  a line. The owner reviews pending suggestions on `/suggestions.html` and
+  approving one writes the change straight into the source `.srt` and
+  rebuilds the index.
+- A settings page (`/settings.html`, owner only) for adding/resetting/
+  removing users and for turning correction suggestions on or off per
+  episode, season, or whole show.
 
 ## Why no framework
 
@@ -51,25 +61,35 @@ build_html.py     index.json -> search.html  (compresses + embeds the index into
 Run these three in order whenever your subtitle data changes. There is no
 CI/automatic trigger by design — the data is static once built.
 
+If a video has no subtitles of its own, `yt_to_srt.py` can download it from
+a YouTube URL (via `yt-dlp`) and transcribe it with `faster-whisper`, saving
+the `.srt` next to the video so `extract_subs.py` picks it up as an external
+subtitle on the next run. Needs `ffmpeg`, `yt-dlp` and `faster-whisper`
+installed; GPU transcription needs CUDA (see the file's docstring for the
+relevant environment variables), otherwise set `WHISPER_DEVICE=cpu`.
+
 ## Project layout
 
 ```
 server.py                HTTP server: /search.html, /api/preview, /api/export, /api/thumb,
-                          /api/waveform, /api/likes, /login, /health
+                          /api/waveform, /api/likes, /api/suggest(ions), /api/users, /login, /health
 auth.py                   TOTP login, signed session cookie, rate limiter (stdlib only)
 shows_config.py            reads shows.json, resolves the DATA_DIR environment variable
 shows.json.example         template for shows.json: {id, name, video_root} per show/library
 extract_subs.py             video -> .srt (ffmpeg)
-build_index.py               .srt -> index.json
-build_html.py                 index.json -> search_template.html -> search.html
-search_template.html           hand-edited source (HTML + CSS + JS); DO NOT edit search.html by hand
-clip.py                         CLI: cut a clip from the terminal in one command (predates the web UI)
-cleanup_cache.py/.bat             clears the generated preview cache
-manage_users.py/.bat              manage TOTP users over SSH on a remote deployment
-generate_totp_secret.py           add/list/reset/delete local users + their TOTP secret
-search.py                         tiny CLI search over index.json, useful for quick lookups
-Dockerfile, compose.yaml           container deployment
-login.html, manifest.json, icons/  static assets (login page, PWA manifest, icon)
+yt_to_srt.py                 optional: YouTube URL -> downloaded video + .srt (yt-dlp + faster-whisper)
+build_index.py                 .srt -> index.json
+build_html.py                    index.json -> search_template.html -> search.html
+search_template.html              hand-edited source (HTML + CSS + JS); DO NOT edit search.html by hand
+settings.html                      owner-only page: manage users, toggle correction suggestions
+suggestions.html                    owner-only page: review/approve/reject pending corrections
+clip.py                              CLI: cut a clip from the terminal in one command (predates the web UI)
+cleanup_cache.py/.bat                 clears the generated preview cache
+manage_users.py/.bat                  manage TOTP users over SSH on a remote deployment
+generate_totp_secret.py                add/list/reset/delete local users + their TOTP secret
+search.py                               tiny CLI search over index.json, useful for quick lookups
+Dockerfile, compose.yaml, deploy.sh      container build + deploy to a remote host over SSH
+login.html, manifest.json, icons/         static assets (login page, PWA manifest, icon)
 ```
 
 ## Setup
@@ -86,13 +106,17 @@ login.html, manifest.json, icons/  static assets (login page, PWA manifest, icon
    This produces `index.json` and `search.html`, neither checked into this
    repo since they contain your media's subtitle text.
 3. Copy `.env.example` to `.env` and put a long random string in
-   `SESSION_SECRET`.
+   `SESSION_SECRET`. `OWNER_USER_ID` picks which user id gets access to
+   `/settings.html` and `/suggestions.html` — set it to the id you're about
+   to create in the next step.
 4. Add at least one user (needed for TOTP login):
    ```
    python generate_totp_secret.py myid "My Name"
    ```
    This prints an `otpauth://` link — scan it with Aegis, Google
-   Authenticator, or similar, or type the raw secret in by hand.
+   Authenticator, or similar, or type the raw secret in by hand. Use the
+   same id you set as `OWNER_USER_ID` for the account that should manage
+   users and review correction suggestions.
 5. Run it:
    ```
    python server.py
@@ -109,6 +133,11 @@ the image so generated data (subtitles, index, cache, clips) lives in a
 mounted volume while the code stays in the image. An Intel iGPU with
 `/dev/dri` passthrough gets hardware-accelerated (VAAPI) encoding;
 otherwise it falls back to software `libx264`.
+
+`deploy.sh` is a small helper for pushing the app files to a remote host
+over SSH, rebuilding the image there and waiting for the health check —
+set `DEPLOY_HOST`, `DEPLOY_DIR` and `DEPLOY_SSH_KEY` to match your setup
+(it defaults to a host named `homelab`).
 
 ## A few implementation notes
 
@@ -133,8 +162,9 @@ was originally built for, or contain secrets:
 
 - `index.json`, `search.html` (generated — contain your subtitle text)
 - `subs/`, `cache/`, `clips/`, `thumbs/` (generated/derived media)
-- `shows.json`, `users.json`, `likes.json`, `.env` (your own config/secrets —
-  use the `.example` files as templates)
+- `shows.json`, `users.json`, `likes.json`, `suggestions.json`,
+  `suggestable_scopes.json`, `.env` (your own config/secrets/user data — use
+  the `.example` files as templates)
 - `__pycache__/`
 
 You need your own video files with Turkish (or otherwise) subtitles, and

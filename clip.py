@@ -19,19 +19,18 @@ VIDEO_EXTS = (".mkv", ".mp4")
 
 
 def find_episode_file(episode: str) -> Path:
+    """Tam (benzersiz) dosya adı kökü ile eşleştirir — alt dizge araması KULLANMAZ:
+    "Sahne" ile "Sahne2" gibi biri diğerinin alt dizgesi olan adlarda substring
+    araması yanlış dosyayı bulabilir."""
     episode = episode.strip()
     candidate = Path(episode)
     if candidate.is_file():
         return candidate
     for root in all_video_roots():
-        matches = []
         for ext in VIDEO_EXTS:
-            matches.extend(root.rglob(f"*{episode}*{ext}"))
-        if len(matches) > 1:
-            names = "\n".join(str(m) for m in matches)
-            raise ValueError(f"Birden fazla eşleşme var, tam dosya adı/yol belirt:\n{names}")
-        if matches:
-            return matches[0]
+            for v in root.rglob(f"*{ext}"):
+                if v.stem == episode:
+                    return v
     raise FileNotFoundError(f"Bölüm bulunamadı: {episode}")
 
 

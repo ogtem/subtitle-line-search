@@ -6,6 +6,8 @@ __pycache__/
 shows.json
 users.json
 likes.json
+suggestions.json
+suggestable_scopes.json
 
 # Generated data (depends on your own private media)
 index.json

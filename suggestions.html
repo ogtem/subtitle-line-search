@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Replik Arama — Öneriler</title>
+<meta name="robots" content="noindex, nofollow">
+<style>
+  :root {
+    --bg: #f4f5f8;
+    --panel: #ffffff;
+    --panel-2: #eef1f6;
+    --text: #1a1b1e;
+    --muted: #6c6f78;
+    --border: #e4e6eb;
+    --accent: #3461ea;
+    --accent-solid: #3461ea;
+    --accent-weak: #e8edfd;
+    --danger: #e3463f;
+    --shadow: 0 1px 2px rgba(20,22,30,0.04), 0 1px 10px rgba(20,22,30,0.03);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #121317;
+      --panel: #1c1d22;
+      --panel-2: #24262c;
+      --text: #ededf0;
+      --muted: #9a9ca5;
+      --border: #2d2f36;
+      --accent: #6b8cff;
+      --accent-weak: #22283f;
+      --shadow: 0 1px 2px rgba(0,0,0,0.3), 0 4px 16px rgba(0,0,0,0.25);
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, "Segoe UI", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 720px; margin: 0 auto; padding: 28px 16px 72px; }
+  h1 { font-size: 1.25rem; margin: 0 0 4px; letter-spacing: -0.01em; }
+  .sub { color: var(--muted); font-size: 0.86rem; margin: 0 0 20px; }
+  .item {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 15px 17px;
+    margin-bottom: 12px;
+    box-shadow: var(--shadow);
+  }
+  .item-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .ep { font-weight: 700; font-size: 0.78rem; background: var(--accent-weak); color: var(--accent);
+        padding: 3px 9px; border-radius: 100px; }
+  .time { color: var(--muted); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+  .time.old { text-decoration: line-through; opacity: 0.7; }
+  .time.new { color: var(--accent); font-weight: 600; }
+  .diff { font-size: 0.95rem; line-height: 1.5; margin: 6px 0; }
+  .diff .old { color: var(--muted); text-decoration: line-through; display: block; }
+  .diff .new { color: var(--text); font-weight: 600; display: block; }
+  .meta-line { color: var(--muted); font-size: 0.78rem; margin-top: 4px; }
+  .actions { display: flex; gap: 8px; margin-top: 11px; }
+  .btn {
+    font-size: 0.83rem; font-weight: 600; padding: 8px 14px; border-radius: 9px;
+    border: 1px solid var(--border); background: var(--panel); color: var(--text);
+    cursor: pointer;
+  }
+  .btn-approve { background: var(--accent-solid); color: #fff; border-color: var(--accent-solid); }
+  .btn-reject { color: var(--danger); border-color: var(--danger); }
+  .btn:disabled { opacity: 0.5; cursor: default; }
+  .empty { color: var(--muted); padding: 40px 0; text-align: center; font-size: 0.92rem; }
+  .nav { display: flex; gap: 14px; margin-bottom: 18px; font-size: 0.85rem; }
+  .nav a { color: var(--accent); text-decoration: none; font-weight: 600; }
+  .nav a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="nav"><a href="/search.html">← Arama</a><a href="/settings.html">Ayarlar</a></div>
+  <h1>Bekleyen düzeltme önerileri</h1>
+  <div class="sub">Sadece arayüzden açtığın bölümler için gelir (search.html'de her satırın yanındaki açma/kapama ikonuyla kontrol edilir). Onaylarsan ilgili .srt dosyasına yazılır ve indeks otomatik yeniden üretilir.</div>
+  <div id="list"></div>
+</div>
+<script>
+const listEl = document.getElementById('list');
+
+function escapeHtml(s) {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function fmtTime(sec) {
+  sec = Math.floor(sec);
+  const h = String(Math.floor(sec / 3600)).padStart(2, '0');
+  const m = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
+  const s = String(sec % 60).padStart(2, '0');
+  return `${h}:${m}:${s}`;
+}
+
+async function load() {
+  const resp = await fetch('/api/suggestions/list');
+  if (!resp.ok) {
+    listEl.innerHTML = `<div class="empty">Yüklenemedi.</div>`;
+    return;
+  }
+  const data = await resp.json();
+  const pending = (data.suggestions || []).filter(it => it.status === 'pending');
+  if (pending.length === 0) {
+    listEl.innerHTML = `<div class="empty">Bekleyen öneri yok.</div>`;
+    return;
+  }
+  listEl.innerHTML = '';
+  pending.forEach(renderItem);
+}
+
+function renderItem(item) {
+  const div = document.createElement('div');
+  div.className = 'item';
+  const newStart = item.new_start ?? item.start;
+  const newEnd = item.new_end ?? item.end;
+  const timeChanged = Math.abs(newStart - item.start) > 0.05 || Math.abs(newEnd - item.end) > 0.05;
+  const timeHtml = timeChanged
+    ? `<span class="time old">${fmtTime(item.start)}–${fmtTime(item.end)}</span> <span class="time new">${fmtTime(newStart)}–${fmtTime(newEnd)}</span>`
+    : `<span class="time">${fmtTime(item.start)}</span>`;
+  div.innerHTML = `
+    <div class="item-head">
+      <span class="ep">${escapeHtml(item.episode)}</span>
+      ${timeHtml}
+    </div>
+    <div class="diff">
+      <span class="old">${escapeHtml(item.original_text)}</span>
+      <span class="new">${escapeHtml(item.suggested_text)}</span>
+    </div>
+    <div class="meta-line">Öneren: ${escapeHtml(item.submitted_by)}</div>
+    <div class="actions">
+      <button class="btn btn-approve" data-action="approve">Onayla</button>
+      <button class="btn btn-reject" data-action="reject">Reddet</button>
+    </div>
+  `;
+  div.querySelectorAll('button[data-action]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      div.querySelectorAll('button').forEach(b => b.disabled = true);
+      try {
+        const resp = await fetch('/api/suggestions/resolve', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: item.id, action: btn.dataset.action }),
+        });
+        if (!resp.ok) throw new Error('başarısız');
+        div.remove();
+        if (!listEl.children.length) listEl.innerHTML = `<div class="empty">Bekleyen öneri yok.</div>`;
+      } catch {
+        div.querySelectorAll('button').forEach(b => b.disabled = false);
+        alert('İşlem başarısız oldu, tekrar dene.');
+      }
+    });
+  });
+  listEl.appendChild(div);
+}
+
+load();
+</script>
+</body>
+</html>
