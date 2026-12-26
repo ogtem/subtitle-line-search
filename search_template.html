@@ -77,6 +77,22 @@
     z-index: 5;
   }
   .search-field { position: relative; }
+  .recent-searches {
+    position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 5;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    box-shadow: var(--shadow); padding: 6px; overflow: hidden;
+  }
+  .recent-searches-label {
+    font-size: 0.72rem; color: var(--muted); padding: 4px 8px; font-weight: 600;
+  }
+  .recent-search-item {
+    display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
+    border: none; background: transparent; cursor: pointer; color: var(--text);
+    padding: 7px 8px; border-radius: 7px; font-size: 0.88rem;
+  }
+  .recent-search-item:hover { background: var(--panel-2); }
+  .recent-search-item svg { flex-shrink: 0; color: var(--muted); }
+  .recent-search-item span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .search-field svg {
     position: absolute; left: 14px; top: 50%; transform: translateY(-50%);
     width: 17px; height: 17px; color: var(--muted); pointer-events: none;
@@ -113,12 +129,13 @@
   }
   .result-head {
     display: flex;
-    justify-content: space-between;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 10px;
+    gap: 6px 10px;
     margin-bottom: 8px;
   }
-  .result-head .meta-group { display: flex; align-items: center; gap: 10px; }
+  .result-head .meta-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+  .result-head .action-group { display: flex; align-items: center; gap: 2px; flex-shrink: 0; margin-left: auto; }
   .ep {
     font-weight: 700;
     font-size: 0.78rem;
@@ -130,7 +147,7 @@
     font-variant-numeric: tabular-nums;
   }
   .time { color: var(--muted); font-weight: 600; font-size: 0.82rem; font-variant-numeric: tabular-nums; }
-  .like-btn, .suggest-btn, .owner-toggle-btn {
+  .like-btn, .suggest-btn, .owner-toggle-btn, .copy-btn, .link-btn {
     border: none; background: transparent; cursor: pointer;
     line-height: 1; padding: 2px 4px; flex-shrink: 0; color: var(--muted);
     display: flex; align-items: center;
@@ -138,6 +155,23 @@
   .suggest-btn:hover { color: var(--accent); }
   .owner-toggle-btn:hover { color: var(--accent); }
   .owner-toggle-btn.active { color: #2e9e5b; }
+  .copy-btn:hover { color: var(--accent); }
+  .copy-btn.copied { color: #2e9e5b; }
+  .link-btn:hover { color: var(--accent); }
+  .copy-toast {
+    position: fixed; z-index: 50; pointer-events: none;
+    background: var(--text); color: var(--bg);
+    font-size: 0.72rem; font-weight: 600; padding: 5px 11px; border-radius: 100px;
+    box-shadow: var(--shadow); white-space: nowrap;
+    animation: copyToast 1.3s ease forwards;
+  }
+  .copy-toast.fail { background: #e5484d; color: #fff; }
+  @keyframes copyToast {
+    0%   { opacity: 0; transform: translate(-50%, -100%) translateY(4px) scale(0.92); }
+    12%  { opacity: 1; transform: translate(-50%, -100%) translateY(-2px) scale(1); }
+    78%  { opacity: 1; transform: translate(-50%, -100%) translateY(-6px) scale(1); }
+    100% { opacity: 0; transform: translate(-50%, -100%) translateY(-14px) scale(0.96); }
+  }
   .ai-badge {
     font-size: 0.68rem; font-weight: 700; letter-spacing: 0.02em;
     color: var(--muted); background: var(--panel-2); border: 1px solid var(--border);
@@ -314,6 +348,7 @@
           <circle cx="16" cy="16" r="1.3" fill="currentColor" stroke="none"></circle>
         </svg>
       </button>
+      <div id="recent-searches" class="recent-searches" hidden></div>
     </div>
     <div id="script-controls" class="script-controls" hidden>
       <select id="season-select"></select>
@@ -488,6 +523,20 @@ const PENCIL_SVG = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" 
 const PENCIL_EDITED_SVG = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 18.5h9"/><path d="M12 21.5h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`;
 const TOGGLE_ON_SVG = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.5 2.5L16 9.5"/></svg>`;
 const TOGGLE_OFF_SVG = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5"/><path d="M12 16h.01"/></svg>`;
+const COPY_SVG = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
+const COPIED_SVG = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>`;
+const LINK_SVG = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>`;
+
+function showCopyToast(anchorBtn, success, successLabel, failLabel) {
+  const rect = anchorBtn.getBoundingClientRect();
+  const toast = document.createElement('div');
+  toast.className = 'copy-toast' + (success ? '' : ' fail');
+  toast.textContent = success ? (successLabel || 'Kopyalandı') : (failLabel || 'Kopyalanamadı');
+  toast.style.left = `${rect.left + rect.width / 2}px`;
+  toast.style.top = `${rect.top - 6}px`;
+  document.body.appendChild(toast);
+  toast.addEventListener('animationend', () => toast.remove());
+}
 
 function highlight(text, query) {
   const pattern = buildSearchPattern(query, 'gu');
@@ -511,6 +560,7 @@ const qInput = document.getElementById('q');
 const resultsEl = document.getElementById('results');
 const metaEl = document.getElementById('meta');
 const searchFieldEl = document.querySelector('.search-field');
+const recentSearchesEl = document.getElementById('recent-searches');
 const scriptControlsEl = document.getElementById('script-controls');
 const seasonSelect = document.getElementById('season-select');
 const episodeSelect = document.getElementById('episode-select');
@@ -643,9 +693,11 @@ function buildCard(r, query) {
             <span class="time">${fmtTime(r.start)} · ${r.start.toFixed(1)}s</span>
             ${aiTranscribed ? `<span class="ai-badge" title="Bu bölümün altyazısı yapay zeka ile otomatik üretildi, küçük hatalar olabilir">AI</span>` : ''}
           </span>
-          <span style="display:flex;align-items:center;gap:2px;">
+          <span class="action-group">
             ${isOwner ? `<button class="owner-toggle-btn${suggestable ? ' active' : ''}" data-show="${escapeAttr(r.show)}" data-season="${escapeAttr(r._ep.season)}" data-episode="${escapeAttr(r.episode)}" aria-label="Düzeltme önerisini aç/kapat" title="${suggestable ? 'Bu bölümde düzeltme önerisi açık — kapatmak için tıkla' : 'Bu bölümde düzeltme önerisi kapalı — açmak için tıkla'}">${suggestable ? TOGGLE_ON_SVG : TOGGLE_OFF_SVG}</button>` : ''}
             ${suggestable ? `<button class="suggest-btn" aria-label="Düzeltme öner" title="${edited ? 'Bu satır zaten düzeltildi — yeni öneri gönder' : 'Bu satırda hata mı var? Düzeltme öner'}">${edited ? PENCIL_EDITED_SVG : PENCIL_SVG}</button>` : ''}
+            <button class="copy-btn" aria-label="Repliği kopyala" title="Repliği panoya kopyala">${COPY_SVG}</button>
+            <button class="link-btn" aria-label="Bu sahneye link kopyala" title="Bu sahneye direkt açılan bir link kopyala">${LINK_SVG}</button>
             <button class="like-btn" aria-label="Beğen">${heartIcon(liked)}</button>
           </span>
         </div>
@@ -1027,6 +1079,36 @@ resultsEl.addEventListener('click', (e) => {
     });
     return;
   }
+  const copyBtn = e.target.closest('button.copy-btn');
+  if (copyBtn) {
+    const resultDiv = copyBtn.closest('.result');
+    navigator.clipboard.writeText(resultDiv.dataset.text).then(() => {
+      copyBtn.innerHTML = COPIED_SVG;
+      copyBtn.classList.add('copied');
+      showCopyToast(copyBtn, true);
+      setTimeout(() => {
+        copyBtn.innerHTML = COPY_SVG;
+        copyBtn.classList.remove('copied');
+      }, 1200);
+    }).catch(() => {
+      // Izin reddi/eski tarayici gibi durumlarda da kullanici sessizce
+      // birakilmasin -- en azindan basarisiz oldugunu minik bir toast'la bilsin.
+      showCopyToast(copyBtn, false);
+    });
+    return;
+  }
+  const linkBtn = e.target.closest('button.link-btn');
+  if (linkBtn) {
+    const resultDiv = linkBtn.closest('.result');
+    const url = `${location.origin}/search.html?show=${encodeURIComponent(resultDiv.dataset.show)}`
+      + `&episode=${encodeURIComponent(resultDiv.dataset.episode)}&start=${resultDiv.dataset.start}`;
+    navigator.clipboard.writeText(url).then(() => {
+      showCopyToast(linkBtn, true, 'Link kopyalandı');
+    }).catch(() => {
+      showCopyToast(linkBtn, false);
+    });
+    return;
+  }
   const toggleBtn = e.target.closest('button.owner-toggle-btn');
   if (toggleBtn) {
     const show = toggleBtn.dataset.show, season = toggleBtn.dataset.season, episode = toggleBtn.dataset.episode;
@@ -1086,19 +1168,116 @@ document.getElementById('randomLiked').addEventListener('click', () => {
   resultsEl.appendChild(buildCard(pick, ''));
 });
 
+const RECENT_SEARCHES_KEY = 'replikRecentSearches';
+const RECENT_SEARCHES_MAX = 8;
+const RECENT_ICON_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>`;
+
+function loadRecentSearches() {
+  try {
+    const raw = localStorage.getItem(RECENT_SEARCHES_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch { return []; }
+}
+
+function saveRecentSearch(term) {
+  term = term.trim();
+  if (term.length < 2) return;
+  let list = loadRecentSearches().filter(t => t.toLowerCase() !== term.toLowerCase());
+  list.unshift(term);
+  localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(list.slice(0, RECENT_SEARCHES_MAX)));
+}
+
+function renderRecentSearches() {
+  const list = loadRecentSearches();
+  if (!list.length) { recentSearchesEl.hidden = true; return; }
+  recentSearchesEl.innerHTML = '<div class="recent-searches-label">Son aramalar</div>' +
+    list.map(term => `<button type="button" class="recent-search-item">${RECENT_ICON_SVG}<span>${escapeHtml(term)}</span></button>`).join('');
+  recentSearchesEl.hidden = false;
+}
+
+function hideRecentSearches() { recentSearchesEl.hidden = true; }
+
+// mousedown (click DEĞİL): input'un blur'u click'ten ÖNCE tetiklenip dropdown'ı
+// gizlerdi, tıklama hiç hedefine ulaşmazdı.
+recentSearchesEl.addEventListener('mousedown', (e) => {
+  const item = e.target.closest('.recent-search-item');
+  if (!item) return;
+  e.preventDefault();
+  qInput.value = item.querySelector('span').textContent;
+  hideRecentSearches();
+  displayLimit = PAGE_SIZE;
+  render();
+});
+
+qInput.addEventListener('focus', () => {
+  if (!qInput.value.trim() && currentMode === 'search') renderRecentSearches();
+});
+qInput.addEventListener('blur', () => {
+  saveRecentSearch(qInput.value);
+  hideRecentSearches();
+});
+qInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') qInput.blur(); // kaydet + (mobilde) klavyeyi kapat
+});
+
 let debounceTimer;
 qInput.addEventListener('input', () => {
   clearTimeout(debounceTimer);
+  hideRecentSearches();
   displayLimit = PAGE_SIZE;
   debounceTimer = setTimeout(render, 80);
 });
+
+function handleSharedLink() {
+  const params = new URLSearchParams(location.search);
+  const sharedEpisode = params.get('episode');
+  const sharedStartRaw = params.get('start');
+  if (!sharedEpisode || sharedStartRaw === null) return;
+  const sharedStart = parseFloat(sharedStartRaw);
+  if (Number.isNaN(sharedStart)) return;
+  const target = rows.find(r => r.episode === sharedEpisode && Math.abs(r.start - sharedStart) < 0.05);
+  if (!target) return;
+
+  const sharedShow = params.get('show');
+  if (sharedShow && sharedShow !== currentShow && allShows.some(s => s.id === sharedShow)) {
+    currentShow = sharedShow;
+    localStorage.setItem('replikShow', currentShow);
+    renderShowTabs();
+    populateScriptSelectors();
+  }
+
+  switchMode('search'); // temiz bir başlangıç durumuna geç (boş arama -> clearResults)
+  metaEl.textContent = 'Paylaşılan sahne:';
+  const card = buildCard(target, '');
+  resultsEl.appendChild(card);
+  const editor = card.querySelector('.editor');
+  buildEditor(card);
+  editor.dataset.built = '1';
+  const video = editor.querySelector('video');
+  // Tarayıcılar sesli otomatik oynatmayı genelde engelliyor (sayfa linkle
+  // açıldığında tıklama/gesture sayılmıyor) -- garanti çalışsın diye sessiz
+  // başlatıyoruz, kullanıcı hoparlör ikonuna basarak sesi açabilir.
+  if (video) video.muted = true;
+  editor.classList.add('open');
+  pauseAllOtherVideos(video);
+  card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+  // URL'i temizle ki sayfa yenilendiğinde veya tekrar aramaya geçildiğinde
+  // bu durum tekrar tekrar dayatılmasın.
+  history.replaceState(null, '', location.pathname);
+}
 
 Promise.all([loadLikedIds(), loadMeta()]).then(([set]) => {
   likedIds = set;
   document.getElementById('settings-link').hidden = !isOwner;
   renderShowTabs();
   render();
+  handleSharedLink();
 });
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js');
+}
 </script>
 </body>
 </html>

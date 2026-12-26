@@ -120,6 +120,14 @@ const codeInput = document.getElementById('code');
 const submitBtn = document.getElementById('submit');
 const errorEl = document.getElementById('error');
 
+function safeNextUrl() {
+  const next = new URLSearchParams(location.search).get('next');
+  // Açık yönlendirme olmasın diye: sadece "/" ile başlayan, "//" ile
+  // başlamayan (protokolden-bağımsız URL hilesi) göreli bir yol kabul edilir.
+  if (next && next.startsWith('/') && !next.startsWith('//')) return next;
+  return '/search.html';
+}
+
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
   errorEl.textContent = '';
@@ -131,7 +139,7 @@ form.addEventListener('submit', async (e) => {
       body: JSON.stringify({ code: codeInput.value.trim() }),
     });
     if (resp.ok) {
-      window.location.href = '/search.html';
+      window.location.href = safeNextUrl();
       return;
     }
     if (resp.status === 429) {

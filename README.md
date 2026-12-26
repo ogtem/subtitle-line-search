@@ -40,6 +40,9 @@ address, credential and piece of dialogue removed. Works with any video +
 - A settings page (`/settings.html`, owner only) for adding/resetting/
   removing users and for turning correction suggestions on or off per
   episode, season, or whole show.
+- Installable as a PWA (manifest + a minimal pass-through service worker),
+  and logging in always sends you back to the page you were trying to reach
+  rather than always to the search page.
 
 ## Why no framework
 
@@ -61,6 +64,13 @@ build_html.py     index.json -> search.html  (compresses + embeds the index into
 Run these three in order whenever your subtitle data changes. There is no
 CI/automatic trigger by design — the data is static once built.
 
+`extract_subs.py` also runs `check_hallucinations.py` on every subtitle file
+after extraction. Whisper-transcribed subtitles occasionally contain
+hallucinated lines over silence/music (credits, "subscribe to the channel"
+boilerplate) or an implausibly long block for a tiny amount of text. The
+scan only prints a report for manual review — it never edits or deletes
+anything on its own.
+
 If a video has no subtitles of its own, `yt_to_srt.py` can download it from
 a YouTube URL (via `yt-dlp`) and transcribe it with `faster-whisper`, saving
 the `.srt` next to the video so `extract_subs.py` picks it up as an external
@@ -77,6 +87,7 @@ auth.py                   TOTP login, signed session cookie, rate limiter (stdli
 shows_config.py            reads shows.json, resolves the DATA_DIR environment variable
 shows.json.example         template for shows.json: {id, name, video_root} per show/library
 extract_subs.py             video -> .srt (ffmpeg)
+check_hallucinations.py      scans .srt files for likely Whisper hallucinations (report only)
 yt_to_srt.py                 optional: YouTube URL -> downloaded video + .srt (yt-dlp + faster-whisper)
 build_index.py                 .srt -> index.json
 build_html.py                    index.json -> search_template.html -> search.html
@@ -89,7 +100,7 @@ manage_users.py/.bat                  manage TOTP users over SSH on a remote dep
 generate_totp_secret.py                add/list/reset/delete local users + their TOTP secret
 search.py                               tiny CLI search over index.json, useful for quick lookups
 Dockerfile, compose.yaml, deploy.sh      container build + deploy to a remote host over SSH
-login.html, manifest.json, icons/         static assets (login page, PWA manifest, icon)
+login.html, manifest.json, icons/, sw.js  static assets (login page, PWA manifest, icon, service worker)
 ```
 
 ## Setup
@@ -134,7 +145,10 @@ mounted volume while the code stays in the image. An Intel iGPU with
 `/dev/dri` passthrough gets hardware-accelerated (VAAPI) encoding;
 otherwise it falls back to software `libx264`. The container runs as a
 non-root user, so the host directory you mount as `/data` needs to be
-writable by uid 1000.
+writable by uid 1000. For VAAPI, that user also needs to be in the group
+that owns `/dev/dri/renderD128` on your host; build with
+`--build-arg RENDER_GID=$(getent group render | cut -d: -f3)` if it isn't
+993.
 
 `deploy.sh` is a small helper for pushing the app files to a remote host
 over SSH, rebuilding the image there and waiting for the health check —

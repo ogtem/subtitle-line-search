@@ -10,6 +10,7 @@ import re
 from pathlib import Path
 
 from shows_config import load_shows, data_dir
+import check_hallucinations
 
 SUBS_ROOT = data_dir() / "subs"
 VIDEO_EXTS = (".mkv", ".mp4")
@@ -89,6 +90,9 @@ def main():
                 total += 1
                 print(f"OK: {show_id}/{season_name}/{video.name} -> {out_srt.name}")
     print(f"\nTamamlandı. Yeni çıkarılan: {total}, zaten vardı: {skipped}")
+    # Whisper halüsinasyonlarını otomatik tara (sadece bilgilendirme, hiçbir
+    # şeyi engellemez/değiştirmez) -- bkz. check_hallucinations.py.
+    check_hallucinations.scan_all_and_report()
 
 
 if __name__ == "__main__":

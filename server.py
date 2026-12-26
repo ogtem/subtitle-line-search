@@ -5,6 +5,7 @@
 Sonra tarayıcıda: http://127.0.0.1:8743/search.html
 """
 import base64
+import functools
 import json
 import os
 import re
@@ -24,11 +25,12 @@ import auth
 import generate_totp_secret as totp_admin
 from shows_config import all_video_roots, data_dir
 
-# DATA_DIR yalnızca container/dağıtım ortamında set edilir, yerel geliştirmede
-# (python server.py) hiç yok -- bunu "üretimde miyiz" sinyali olarak kullanıyoruz:
-# oturum çerezine Secure bayrağı sadece HTTPS arkasındaki gerçek dağıtımda
-# eklenmeli, yerel http://localhost'ta Secure'lu bir çerez tarayıcı tarafından
-# hiç gönderilmeyip girişi kırar.
+# shows_config.py'nin kendi kuralı: DATA_DIR ortam değişkeni sadece Docker'da
+# (compose.yaml'ın env_file'ıyla) set edilir, Windows'ta "python server.py"
+# ile yerel geliştirmede hiç yok. Bunu "production mu" sinyali olarak
+# kullanıyoruz -- çerezin Secure bayrağı sadece gerçek dağıtımda (Cloudflare
+# Tunnel arkasında, her zaman HTTPS) eklenmeli; yerel http://localhost'ta
+# Secure'lu bir çerez tarayıcı tarafından hiç gönderilmez, girişi kırar.
 IS_PRODUCTION = bool(os.environ.get("DATA_DIR"))
 
 DATA_DIR = data_dir()
@@ -46,6 +48,7 @@ THUMB_WIDTH = 160
 APP_DIR = Path(__file__).parent
 MANIFEST_PATH = APP_DIR / "manifest.json"
 ICON_PATH = APP_DIR / "icons" / "icon.svg"
+SW_PATH = APP_DIR / "sw.js"
 
 # Beğeniler artık kullanıcı bazlı ve sunucu tarafında (cihazlar arası senkron,
 # ama kullanıcılar birbirininkini görmüyor): {"<user_id>": ["ep|start", ...]}.
@@ -136,12 +139,14 @@ SRT_TIME_RE = re.compile(
     r"(\d{2}):(\d{2}):(\d{2}),(\d{3})\s*-->\s*(\d{2}):(\d{2}):(\d{2}),(\d{3})"
 )
 
-
+# Bir "düzeltme önerisi" tek bir diyalog satırı olmalı. İçine boş satır (SRT
+# blok ayracı) veya kendi zaman damgası gömülürse, apply_suggestion_to_srt
+# bunu yazdığında .srt'ye GİZLİCE İKİNCİ, sahibin hiç onaylamadığı bir blok
+# eklenmiş olur -- sonraki build_index.py bunu bağımsız bir replik olarak
+# indeksler. Sahip tek bir metin değişikliği onayladığını sanırken, aslında
+# istenen herhangi bir zaman damgasında sahte içerik enjekte edilebilir.
+# Tek satırlık düz metin dışında her şeyi reddediyoruz.
 def _is_safe_suggestion_text(text: str) -> bool:
-    """Bir düzeltme önerisi tek bir diyalog satırı olmalı. İçine satır sonu
-    veya kendi SRT zaman damgası gömülürse apply_suggestion_to_srt bunu
-    yazdığında .srt'ye sahibin onaylamadığı ikinci bir blok eklenmiş olur;
-    bu yüzden tek satırlık düz metin dışında her şey reddedilir."""
     return bool(text) and "\n" not in text and not SRT_TIME_RE.search(text)
 
 
@@ -218,7 +223,7 @@ FFMPEG_SEMAPHORE = threading.Semaphore(2)
 
 # Login gerektirmeyen tek yollar: /health izleme (uptime-kuma) için login'siz
 # kalmalı, /login kendisi login isteseydi döngü kırılırdı, manifest/icon/robots zararsız.
-AUTH_EXEMPT_PATHS = {"/health", "/login", "/manifest.json", "/icons/icon.svg", "/robots.txt"}
+AUTH_EXEMPT_PATHS = {"/health", "/login", "/manifest.json", "/icons/icon.svg", "/robots.txt", "/sw.js"}
 LOGIN_PATH = APP_DIR / "login.html"
 SUGGESTIONS_HTML_PATH = APP_DIR / "suggestions.html"
 SETTINGS_HTML_PATH = APP_DIR / "settings.html"
@@ -263,6 +268,15 @@ INVALID_FS_CHARS = re.compile(r'[\\/:*?"<>|\r\n]')
 # (bu kez yakalanmayan) bir hataya yol açardı.
 CLIENT_GONE = (BrokenPipeError, ConnectionResetError)
 
+# http.server, HTTP status satırını latin-1 ile encode ediyor (RFC 7230 reason
+# phrase'i ASCII varsayar). Hata mesajımız Türkçe karakter (ö, ü, ş, ı, ğ, ç)
+# içerirse UnicodeEncodeError fırlatıyor -- bu da send_error'ın KENDİSİNİ
+# çökertip isteği 502'ye düşürür. Mesajı göndermeden önce
+# latin-1'e sığdırıp (sığmayan karakterleri "?" ile değiştirip) bu sınıf
+# hatayı tamamen ortadan kaldırıyoruz.
+def _ascii_safe(message: str) -> str:
+    return message.encode("latin-1", errors="replace").decode("latin-1")
+
 
 VIDEO_EXTS = (".mkv", ".mp4")
 
@@ -278,6 +292,24 @@ def find_episode_file(episode: str) -> Path:
                 if candidate.stem == episode:
                     return candidate
     raise FileNotFoundError(f"Bölüm bulunamadı: {episode}")
+
+
+@functools.lru_cache(maxsize=None)
+def get_video_duration(video: Path) -> float:
+    """ffprobe ile video süresini bir kere alıp önbellekte tutar. start/end
+    değerleri bu değere clamp edilmeden önce, örn. end=999999999 gibi bir
+    istek ffmpeg'e olduğu gibi gidip tüm bölümü gereksiz yere yeniden
+    kodlatıp sınırsız kaynak tüketimine yol açabilirdi. Video dosyaları
+    oluşturulduktan sonra değişmediği için süresiz önbellek güvenli."""
+    r = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+         "-of", "default=noprint_wrappers=1:nokey=1", str(video)],
+        capture_output=True, text=True,
+    )
+    try:
+        return float(r.stdout.strip())
+    except ValueError:
+        return float("inf")  # ffprobe başarısız olursa clamp uygulanmaz, eski davranışa düşülür
 
 
 def slugify(text: str, maxlen: int = 70) -> str:
@@ -332,6 +364,10 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Location", location)
         self.end_headers()
 
+    def send_error_tr(self, code: int, message: str | None = None):
+        """send_error'ın Türkçe karakterli mesajlarda çökmeyen hali -- bkz. _ascii_safe."""
+        self.send_error(code, _ascii_safe(message) if message is not None else None)
+
     def _send_json(self, status: int, obj: dict, extra_headers: dict | None = None):
         body = json.dumps(obj).encode("utf-8")
         self.send_response(status)
@@ -357,7 +393,10 @@ class Handler(SimpleHTTPRequestHandler):
             if user_id is None:
                 if path.startswith("/api/"):
                     return self._send_json(401, {"error": "unauthorized"})
-                return self._redirect("/login")
+                # Giriş sonrası kaldığı yere dönebilsin diye (paylaşılan sahne linki gibi)
+                # istenen asıl adresi next olarak taşıyoruz. self.path her zaman "/" ile
+                # başladığı için (ham istek hedefi) açık yönlendirme riski yok.
+                return self._redirect("/login?next=" + urllib.parse.quote(self.path, safe=""))
             client_key = auth.client_identity(self.headers, self.client_address)
             if path == "/api/thumb" and not THUMB_LIMITER.allow(client_key):
                 return self._send_json(429, {"error": "rate_limited"},
@@ -378,12 +417,12 @@ class Handler(SimpleHTTPRequestHandler):
             return self._send_json(200, {"user_id": user_id, "is_owner": user_id == OWNER_USER_ID})
         if path == "/suggestions.html":
             if user_id != OWNER_USER_ID:
-                self.send_error(403, "Yetkisiz")
+                self.send_error_tr(403, "Yetkisiz")
                 return
             return self.serve_bytes(SUGGESTIONS_HTML_PATH.read_bytes(), "text/html; charset=utf-8", "no-store")
         if path == "/settings.html":
             if user_id != OWNER_USER_ID:
-                self.send_error(403, "Yetkisiz")
+                self.send_error_tr(403, "Yetkisiz")
                 return
             return self.serve_bytes(SETTINGS_HTML_PATH.read_bytes(), "text/html; charset=utf-8", "no-store")
         if path == "/api/users/list":
@@ -452,6 +491,9 @@ class Handler(SimpleHTTPRequestHandler):
             return self.serve_bytes(MANIFEST_PATH.read_bytes(), "application/json", "no-store")
         if path == "/icons/icon.svg":
             return self.serve_bytes(ICON_PATH.read_bytes(), "image/svg+xml", "public, max-age=86400")
+        if path == "/sw.js":
+            # Kök yoldan servis edilmeli ki varsayılan scope "/" olsun (manifest.json'daki scope ile eşleşsin).
+            return self.serve_bytes(SW_PATH.read_bytes(), "application/javascript", "no-store")
         if path in ("/", ""):
             self.send_response(302)
             self.send_header("Location", "/search.html")
@@ -460,7 +502,7 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/search.html":
             return super().do_GET()
         # Ağdaki başkalarının klasörü (klipler, altyazılar, scriptler) listelemesini/okumasını engelle
-        self.send_error(404, "Not found")
+        self.send_error_tr(404, "Not found")
 
     def _read_json_body(self) -> dict:
         try:
@@ -667,9 +709,9 @@ class Handler(SimpleHTTPRequestHandler):
             return self._send_json(404, {"error": "not_found"})
         secret = base64.b32encode(secrets.token_bytes(20)).decode("ascii").rstrip("=")
         match["totp_secret"] = secret
-        # Epoch'u artırmak, bu kullanıcının o ana kadar alınmış tüm oturum
-        # çerezlerini anında geçersiz kılar (bkz. auth.py) -- sırrı sıfırlamak
-        # gerçekten erişimi kesmiş olur, eski çerezler yaşamaya devam etmez.
+        # session_epoch'u artırmak, bu kullanıcının o ana kadar alınmış TÜM
+        # oturum çerezlerini anında geçersiz kılar (bkz. auth.py) -- sırrı
+        # sıfırlamanın "erişimi gerçekten kes" anlamına gelmesini sağlar.
         match["session_epoch"] = int(match.get("session_epoch", 0)) + 1
         totp_admin.save_users(users)
         return self._send_json(200, {
@@ -717,7 +759,7 @@ class Handler(SimpleHTTPRequestHandler):
             episode = self._q(qs, "episode")
             start = self._q(qs, "start", cast=float)
             video = find_episode_file(episode)
-            start = max(0.0, start)
+            start = min(max(0.0, start), get_video_duration(video))
             key = f"{video.stem}_{start:.2f}".replace(".", "_")
             out_path = THUMB_DIR / f"{key}.jpg"
             if not out_path.exists():
@@ -731,14 +773,14 @@ class Handler(SimpleHTTPRequestHandler):
                     r = subprocess.run(cmd, capture_output=True)
                 if r.returncode != 0 or not tmp_path.exists() or tmp_path.stat().st_size == 0:
                     tmp_path.unlink(missing_ok=True)
-                    self.send_error(404, "küçük görsel oluşturulamadı")
+                    self.send_error_tr(404, "küçük görsel oluşturulamadı")
                     return
                 tmp_path.replace(out_path)
             self.serve_bytes(out_path.read_bytes(), "image/jpeg", "public, max-age=31536000, immutable")
         except CLIENT_GONE:
             pass
         except Exception as e:
-            self.send_error(400, str(e))
+            self.send_error_tr(400, str(e))
 
     def handle_waveform(self, qs):
         try:
@@ -747,7 +789,9 @@ class Handler(SimpleHTTPRequestHandler):
             end = self._q(qs, "end", cast=float)
             buckets = max(50, min(800, self._q(qs, "buckets", default="300", cast=int)))
             video = find_episode_file(episode)
-            start = max(0.0, start)
+            duration = get_video_duration(video)
+            start = min(max(0.0, start), duration)
+            end = min(end, duration)
             dur = max(0.3, end - start)
             key = f"{video.stem}_{start:.2f}_{dur:.2f}".replace(".", "_")
             out_path = CACHE_DIR / f"{key}.waveform.json"
@@ -768,7 +812,7 @@ class Handler(SimpleHTTPRequestHandler):
         except CLIENT_GONE:
             pass
         except Exception as e:
-            self.send_error(400, str(e))
+            self.send_error_tr(400, str(e))
 
     def handle_preview(self, qs):
         try:
@@ -776,7 +820,9 @@ class Handler(SimpleHTTPRequestHandler):
             start = self._q(qs, "start", cast=float)
             end = self._q(qs, "end", cast=float)
             video = find_episode_file(episode)
-            start = max(0.0, start)
+            duration = get_video_duration(video)
+            start = min(max(0.0, start), duration)
+            end = min(end, duration)
             dur = max(0.3, end - start)
             key = f"{video.stem}_{start:.2f}_{dur:.2f}".replace(".", "_")
             out_path = CACHE_DIR / f"{key}.mp4"
@@ -792,7 +838,7 @@ class Handler(SimpleHTTPRequestHandler):
                     r = subprocess.run(cmd, capture_output=True, text=True)
                 if r.returncode != 0 or not tmp_path.exists() or tmp_path.stat().st_size == 0:
                     tmp_path.unlink(missing_ok=True)
-                    self.send_error(500, "önizleme oluşturulamadı")
+                    self.send_error_tr(500, "önizleme oluşturulamadı")
                     return
                 # Atomik rename: yarım/bozuk dosya hiçbir zaman gerçek önbellek
                 # yolunda görünmez, iki istek aynı anda gelse bile çakışmaz.
@@ -801,7 +847,7 @@ class Handler(SimpleHTTPRequestHandler):
         except CLIENT_GONE:
             pass
         except Exception as e:
-            self.send_error(400, str(e))
+            self.send_error_tr(400, str(e))
 
     def serve_file_with_range(self, path: Path, content_type: str):
         """<video> etiketinin seekable (atlanabilir) olarak görmesi için Range desteği gerekir."""
@@ -853,14 +899,16 @@ class Handler(SimpleHTTPRequestHandler):
             kind = self._q(qs, "kind", default="video")
             name = self._q(qs, "name", default="klip")
             video = find_episode_file(episode)
-            start = max(0.0, start)
+            duration = get_video_duration(video)
+            start = min(max(0.0, start), duration)
+            end = min(end, duration)
             dur = max(0.1, end - start)
             name = slugify(name)
             ext = "mp3" if kind == "audio" else "mp4"
             fname = f"{name}.{ext}"
-            # thumb/waveform/preview ile aynı desen: tahmin edilemez ad, aynı
-            # anda gelen iki export isteği çakışıp birinin çıktısını diğerine
-            # okutmasın.
+            # uuid4: thumb/waveform/preview'ın kullandığı aynı desen -- sadece
+            # milisaniyeye dayanan bir ad, aynı anda gelen iki export isteği
+            # çakışıp birinin çıktısını diğerine okutabilir.
             tmp_out = CACHE_DIR / f".tmp-export-{uuid.uuid4().hex}.{ext}"
 
             cmd = ["ffmpeg", "-y"] + ffmpeg_input_args() + ["-ss", str(start), "-i", str(video), "-t", str(dur)]
@@ -873,7 +921,7 @@ class Handler(SimpleHTTPRequestHandler):
             with FFMPEG_SEMAPHORE:
                 r = subprocess.run(cmd, capture_output=True, text=True)
             if r.returncode != 0 or not tmp_out.exists() or tmp_out.stat().st_size == 0:
-                self.send_error(500, "dışa aktarma başarısız: " + r.stderr[-300:])
+                self.send_error_tr(500, "dışa aktarma başarısız: " + r.stderr[-300:])
                 return
 
             data = tmp_out.read_bytes()
@@ -887,7 +935,7 @@ class Handler(SimpleHTTPRequestHandler):
         except CLIENT_GONE:
             pass
         except Exception as e:
-            self.send_error(400, str(e))
+            self.send_error_tr(400, str(e))
         finally:
             if tmp_out is not None:
                 try:
